@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import SearchForm from '@/components/SearchForm';
 import GuideLink from '@/components/GuideLink';
 import PriceTable from '@/components/PriceTable';
+import ForSaleTable from '@/components/ForSaleTable';
 import EvidenceRow from '@/components/EvidenceRow';
 import ShareBar from '@/components/ShareBar';
 import { Stat } from '@/components/GuideView';
@@ -16,7 +17,7 @@ import { ogImagePath } from '@/lib/og-cards';
 import {
   resolveTypeSlug, listTypeHubs, typeMakerRows, typeFacts, typeTopPages,
   clusterPath, clusterPhrase, cleanTitle, centsToMoney, money, typePlural, typeLower,
-  SOLD_MIN_FOR_REFERENCE,
+  SOLD_MIN_FOR_REFERENCE, TYPE_LISTINGS, TYPE_LISTING_FLOOR, typeActiveListings,
 } from '@/lib/price-guide';
 
 export const revalidate = 3600;
@@ -90,7 +91,20 @@ export default async function TypeHub({ params }: Params) {
   if (!data) notFound();
   const { type, makers, facts } = data;
 
-  const [top, soldRaw] = await Promise.all([typeTopPages(type, 12), recentSales(8, 30, { type })]);
+  // The for-sale list, on the types that carry one. The floor needs a
+  // median, so a type under the 8-sale line lists everything.
+  const listed = TYPE_LISTINGS.has(type);
+  const floor = listed && facts.total >= SOLD_MIN_FOR_REFERENCE && facts.p50
+    ? Math.round(facts.p50 * TYPE_LISTING_FLOOR)
+    : null;
+  const [top, soldRaw, forSale] = await Promise.all([
+    typeTopPages(type, 12),
+    recentSales(8, 30, { type }),
+    listed ? typeActiveListings(type, floor !== null ? floor * 100 : null) : null,
+  ]);
+  // One for-sale figure on the page: when the list is shown, the count in
+  // the intro and the stat card is the list's count, not the unfiltered one.
+  const activeCount = forSale ? forSale.total : facts.active;
   const sold = soldRaw.length >= 3 ? soldRaw : [];
 
   const plural = typePlural(type);
@@ -144,7 +158,7 @@ export default async function TypeHub({ params }: Params) {
       </h1>
       <p className="mt-3 max-w-2xl text-spruce-light">
         <span className="tnum">{facts.total.toLocaleString('en-US')}</span> recorded sales from{' '}
-        <span className="tnum">{makers.length}</span> makers, <span className="tnum">{facts.active.toLocaleString('en-US')}</span> for
+        <span className="tnum">{makers.length}</span> makers, <span className="tnum">{activeCount.toLocaleString('en-US')}</span> for
         sale now. Sold prices, not asking prices; every maker links to its own page.
       </p>
 
@@ -164,7 +178,7 @@ export default async function TypeHub({ params }: Params) {
             <Stat label="Median sold" value={money(facts.p50)} big />
             <Stat label="Most sell for" value={`${money(facts.p25)}–${money(facts.p75)}`} />
             <Stat label="Sales on record" value={facts.total.toLocaleString('en-US')} />
-            <Stat label="For sale now" value={facts.active.toLocaleString('en-US')} />
+            <Stat label="For sale now" value={activeCount.toLocaleString('en-US')} />
           </dl>
         ) : (
           <p className="mt-3 text-sm text-spruce-light">
@@ -172,9 +186,30 @@ export default async function TypeHub({ params }: Params) {
             The makers below link to the individual sales; judge them yourself.
           </p>
         )}
-        <EvidenceRow soldCount={facts.total} askingCount={facts.active} facts={facts} byKind={facts.byKind} builtAt={builtAt} full={enough} />
+        <EvidenceRow soldCount={facts.total} askingCount={activeCount} facts={facts} byKind={facts.byKind} builtAt={builtAt} full={enough} />
         <ShareBar className="mt-4 border-t border-bone-dark pt-4" stat={stat} path={path} title={`Used ${singularLower} prices`} clusterKey={pageKey} pageType="type_hub" />
       </section>
+
+      {/* What can be bought today, on the page itself. A "drum sander for
+          sale" searcher wants this list; until 2026-12-12 the page gave a
+          count and sent them to /search for it. */}
+      {forSale && forSale.rows.length > 0 && (
+        <section className="mt-10">
+          <h2 className="mb-2 font-display text-xl font-semibold text-spruce">
+            {plural} for sale now ({forSale.total.toLocaleString('en-US')})
+          </h2>
+          <ForSaleTable
+            rows={forSale.rows}
+            clusterKey={pageKey}
+            surface="type_hub"
+            stats={{ p25: facts.p25, p50: facts.p50, p75: facts.p75, soldCount: facts.total, min: SOLD_MIN_FOR_REFERENCE }}
+          />
+          <p className="mt-2 text-xs text-spruce-light">
+            {forSale.total > forSale.rows.length && `The ${forSale.rows.length} most recent of ${forSale.total.toLocaleString('en-US')} listings. `}
+            {floor !== null && `Parts, supplies and anything else listed under ${money(floor)} are left out.`}
+          </p>
+        </section>
+      )}
 
       <section className="mt-10">
         <h2 className="font-display text-xl font-semibold text-spruce">By maker</h2>

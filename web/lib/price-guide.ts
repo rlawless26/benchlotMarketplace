@@ -958,6 +958,51 @@ export async function typeFacts(type: string): Promise<TypeFacts> {
   return scopeFacts(`l.canonical_type = $1 AND l.canonical_brand IS NOT NULL AND l.canonical_brand <> 'Unknown'`, [type]);
 }
 
+/**
+ * Category pages that carry their own for-sale list. Drum sanders first, as
+ * a test (2026-12-12): Google ranked /search?q=drum sander for "drum sander
+ * for sale" (589 impressions in 28 days) and the guide not at all, because
+ * the guide showed a count and a link while the grid showed the listings.
+ * Add a type here once its list has been looked at; the list is only as
+ * good as the normalizer's labels.
+ */
+export const TYPE_LISTINGS = new Set(['Drum Sander']);
+
+/**
+ * A listing priced under this share of the type's median sale is treated as
+ * an accessory, not the tool. On 2026-12-12 seven of the ten "drum sanders
+ * for sale" were $40 boxes of sanding wraps the normalizer had typed as
+ * drum sanders; against a $1,100 median the floor is $220. Blunt on purpose:
+ * it needs no per-type word list, and a real machine at a fifth of the
+ * median is rare enough to lose.
+ */
+export const TYPE_LISTING_FLOOR = 0.2;
+
+/**
+ * Live listings for a whole tool type, every maker, newest first, with the
+ * true count behind the page of rows. Same eligibility and freshness as the
+ * maker pages; `floorCents` drops accessories (see TYPE_LISTING_FLOOR).
+ */
+export async function typeActiveListings(
+  type: string, floorCents: number | null, limit = 24
+): Promise<{ rows: BrandListing[]; total: number }> {
+  const rows = await sql<BrandListing & { total: number }>(
+    `SELECT l.id::text, l.source, s.name AS source_name, s.kind::text AS source_kind,
+            l.source_url, l.title_raw, l.price_cents, l.condition_raw, l.images, l.location_display,
+            l.posted_at, l.sold_at, l.first_seen_at, l.last_seen_at, l.canonical_type,
+            COALESCE(l.posted_at, l.first_seen_at, l.last_seen_at) AS dated_at,
+            (count(*) OVER ())::int AS total
+     FROM listings l JOIN sources s ON s.id = l.source
+     WHERE l.canonical_type = $1 AND l.canonical_brand IS NOT NULL AND l.canonical_brand <> 'Unknown'
+       AND l.status = 'active' AND l.price_cents IS NOT NULL AND l.price_cents >= $2
+       AND ${ELIGIBLE} AND ${FRESH}
+     ORDER BY dated_at DESC
+     LIMIT $3`,
+    [type, floorCents ?? 0, limit]
+  );
+  return { rows, total: rows[0]?.total ?? 0 };
+}
+
 /** The same figures for one maker across every tool type it has sold. */
 export async function brandFacts(brand: string): Promise<TypeFacts> {
   return scopeFacts(`l.canonical_brand = $1 AND l.canonical_type IS NOT NULL AND l.canonical_type <> 'Other'`, [brand]);
