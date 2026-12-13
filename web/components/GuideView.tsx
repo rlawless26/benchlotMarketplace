@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import PriceDistribution from './PriceDistribution';
 import AlertSignup from './AlertSignup';
-import ReturnPrompt from './ReturnPrompt';
 import OutboundListingLink from './OutboundListingLink';
 import ForSaleTable from './ForSaleTable';
 import ScanLink from './ScanLink';
@@ -305,12 +304,13 @@ export default function GuideView({
 
   const hasCluster = Boolean(cluster.canonical_type && cluster.canonical_brand);
 
-  // Two inline asks on a page with listings: under the sold card (within the
-  // first screen and a half on a phone — ChatGPT visitors scroll a median
-  // 18%) and after the recorded sales. The guide-alert-placement experiment
-  // that chose between them is retired: at ~80 sessions per source a month
-  // nothing reaches significance, so both ship and are compared by placement.
-  const alertSlot = (slot: 'top' | 'bottom') =>
+  // One alert form per page. With listings it sits after the recorded sales;
+  // with none it takes the for-sale slot (below). Until 2026-12-12 a second
+  // form sat under the sold card and a third appeared by itself after a
+  // click-out: in 28 days those were shown 342 times and produced no signup,
+  // while repeat visitors met the same ask on every page. Email capture is
+  // no longer a goal; the alert stays for the visitor who goes looking.
+  const alertSlot = (slot: 'bottom') =>
     hasCluster ? (
       <AlertSignup
         canonicalType={cluster.canonical_type!}
@@ -409,19 +409,10 @@ export default function GuideView({
           takes the same slot — that is exactly when someone wants it. */}
       {active.length > 0 ? (
         <>
-          {alertSlot('top')}
           <section className="mt-8">
             <h2 className="mb-2 font-display text-xl font-semibold text-spruce">
               For sale now ({activeCount.toLocaleString()})
             </h2>
-            {hasCluster && (
-              <ReturnPrompt
-                canonicalType={cluster.canonical_type!}
-                canonicalBrand={cluster.canonical_brand!}
-                canonicalSize={cluster.canonical_size}
-                singular={singular}
-              />
-            )}
             <ForSaleTable
               rows={active}
               clusterKey={cluster.cluster_key}

@@ -30,7 +30,7 @@ export const GOAL_EVENTS = {
 
 /**
  * Email-ask instrumentation. `placement` names the capture point (top,
- * bottom, for_sale_slot, return_prompt) so signups can be compared by where
+ * bottom, for_sale_slot; top and return_prompt were retired 2026-12-12) so signups can be compared by where
  * the ask sat — traffic is too low for A/B tests, so every ask ships and the
  * counts are read side by side.
  */
