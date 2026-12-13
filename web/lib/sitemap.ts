@@ -24,8 +24,9 @@ const escapeXml = (s: string) =>
  * this, because the page did change that day even if its maker's listings
  * did not. Bump it only for a site-wide visible change, never as a nudge.
  * 2026-11-03: hand-tool titles switched to the "values / worth" wording.
+ * 2026-12-13: one title format for every page (guideTitle).
  */
-export const GUIDE_TEMPLATE_CHANGED = new Date('2026-11-03T05:08:00Z');
+export const GUIDE_TEMPLATE_CHANGED = new Date('2026-12-13T00:00:00Z');
 
 export async function buildEntries(): Promise<Entry[]> {
   const [clusters, hubs, types, dates] = await Promise.all([

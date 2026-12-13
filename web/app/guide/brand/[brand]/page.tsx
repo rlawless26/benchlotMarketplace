@@ -42,7 +42,9 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const top = listTypes(hub.types.slice(0, 3).map((t) => typeLower(typePlural(t.canonical_type))));
   const sales = hub.sold_total.toLocaleString('en-US');
   const title = hub.indexable
-    ? `Used ${b} tool prices: ${n} tools, ${sales} sales${forSale > 0 ? ` · ${forSale} for sale` : ''}`
+    // A maker hub spans tool types, so it has no single median to quote. No
+    // for-sale count either: see guideTitle in lib/guide-route.tsx.
+    ? `Used ${b} tool prices: ${sales} sales across ${n} tool types`
     : `Used ${b} tool prices and listings`;
   const supply = forSale > 0 ? ` ${forSale} ${b} ${forSale === 1 ? 'tool' : 'tools'} for sale now across ${n} tool types.` : '';
   const description = hub.indexable

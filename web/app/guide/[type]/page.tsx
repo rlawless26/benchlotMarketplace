@@ -13,6 +13,7 @@ import { SITE_URL } from '@/lib/site';
 import { recentSales } from '@/lib/home';
 import { familyOf } from '@/lib/guide-families';
 import { ogImagePath } from '@/lib/og-cards';
+import { guideTitle } from '@/lib/guide-route';
 import {
   resolveTypeSlug, listTypeHubs, typeMakerRows, typeFacts, typeTopPages,
   clusterPath, clusterPhrase, cleanTitle, centsToMoney, money, typePlural, typeLower,
@@ -59,9 +60,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const indexable = facts.total >= SOLD_MIN_FOR_REFERENCE;
   const path = `/guide/${typeSlug}`;
   const sales = facts.total.toLocaleString('en-US');
-  const title = indexable
-    ? `Used ${singular} prices: ${makers.length} makers, ${sales} sales${facts.active > 0 ? ` · ${facts.active.toLocaleString('en-US')} for sale` : ''}`
-    : `Used ${singular} prices and listings`;
+  // Same format as every maker and model page (guideTitle); no for-sale count.
+  const title = guideTitle(singular, facts.total, indexable ? money(facts.p50) : null);
   const description = indexable
     ? `What used ${plural} sell for: median ${money(facts.p50)}, most between ${money(facts.p25)} and ${money(facts.p75)}, from ${sales} recorded sales across ${makers.length} makers. Sold prices by maker, not asking prices.`
     : `Recorded sales and current listings for used ${plural}, by maker, gathered from dealers, forum classifieds and marketplaces.`;
