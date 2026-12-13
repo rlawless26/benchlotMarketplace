@@ -1,6 +1,13 @@
 import { buildEntries, renderSitemap } from '@/lib/sitemap';
 
-export const revalidate = 3600;
+// Rendered on request and cached at the CDN by the Cache-Control header
+// below. `revalidate = 3600` (ISR) is what this had until 2026-12-12 and it
+// froze a second time: the file served on 2026-12-12 still said "generated
+// 2026-11-25", the day of the last deploy, with every <lastmod> at
+// 2026-11-22, while the pages were rebuilt nightly. llms.txt, with the same
+// config, does regenerate; the difference was never found, so this route no
+// longer depends on ISR at all.
+export const dynamic = 'force-dynamic';
 
 /**
  * sitemap.xml as a plain route handler.
@@ -29,7 +36,7 @@ export async function GET() {
   return new Response(renderSitemap(entries, new Date()), {
     headers: {
       'Content-Type': 'application/xml; charset=utf-8',
-      'Cache-Control': 's-maxage=3600, stale-while-revalidate=86400',
+      'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=600',
     },
   });
 }
