@@ -44,10 +44,12 @@ const BAND_CLASS: Record<Band, string> = {
  * without sideways scrolling; sortable by date (default) or price.
  */
 export default function ForSaleTable({
-  rows, clusterKey, stats,
+  rows, clusterKey, stats, surface = 'guide_page',
 }: {
   rows: Listing[];
   clusterKey: string;
+  /** `surface` on the click-out event: which kind of page the list sat on. */
+  surface?: string;
   stats: { p25: number | null; p50: number | null; p75: number | null; soldCount: number; min: number };
 }) {
   const [sort, setSort] = useState<'date' | 'price_asc' | 'price_desc'>('date');
@@ -92,7 +94,7 @@ export default function ForSaleTable({
               <OutboundListingLink
                 href={l.source_url} className="group flex items-start gap-3"
                 listingId={l.id} source={l.source} sourceKind={l.source_kind} priceCents={l.price_cents}
-                status="active" position={i} clusterKey={clusterKey} surface="guide_page" priceBand={b?.band ?? null}
+                status="active" position={i} clusterKey={clusterKey} surface={surface} priceBand={b?.band ?? null}
               >
                 {l.images?.[0] ? (
                   // eslint-disable-next-line @next/next/no-img-element

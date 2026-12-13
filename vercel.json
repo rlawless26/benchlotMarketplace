@@ -32,10 +32,33 @@
     },
     {
       "source": "/search",
+      "missing": [
+        {
+          "type": "query",
+          "key": "q",
+          "value": "[Dd]rum(.|%20)[Ss]anders?"
+        }
+      ],
       "headers": [
         {
           "key": "X-Robots-Tag",
           "value": "noindex, follow"
+        }
+      ]
+    },
+    {
+      "source": "/search",
+      "has": [
+        {
+          "type": "query",
+          "key": "q",
+          "value": "[Dd]rum(.|%20)[Ss]anders?"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Link",
+          "value": "<https://benchlot.com/guide/drum-sander>; rel=\"canonical\""
         }
       ]
     },
