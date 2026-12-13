@@ -176,6 +176,31 @@ export async function listPublishableClusters(
 }
 
 /**
+ * When each maker's evidence last changed: the newest moment a priced listing
+ * for that (type, brand) was first recorded, or recorded as sold. This is the
+ * sitemap's <lastmod>.
+ *
+ * `last_built_at` cannot do that job: the nightly rebuild stamps all ~85k
+ * price_stats rows with one timestamp, so every URL claimed to have changed
+ * every night, which is the pattern that teaches a crawler to ignore lastmod.
+ * Keyed by type and brand, so a maker's size and model pages inherit the
+ * maker's date; one grouped scan a request instead of one per page.
+ */
+export async function listContentDates(): Promise<Map<string, Date>> {
+  const rows = await sql<{ canonical_type: string; canonical_brand: string; changed: Date }>(
+    `SELECT canonical_type, canonical_brand,
+            max(LEAST(GREATEST(first_seen_at, COALESCE(sold_at, first_seen_at)), now())) AS changed
+     FROM listings
+     WHERE canonical_type IS NOT NULL AND canonical_brand IS NOT NULL
+       AND status IN ('active', 'sold') AND price_cents IS NOT NULL
+     GROUP BY canonical_type, canonical_brand`
+  );
+  return new Map(rows.map((r) => [contentDateKey(r.canonical_type, r.canonical_brand), new Date(r.changed)]));
+}
+
+export const contentDateKey = (type: string, brand: string) => `${type}\u0000${brand}`;
+
+/**
  * Resolve a guide URL to a cluster, or null.
  *
  * The third segment is shared by size pages ("10-inch") and model pages

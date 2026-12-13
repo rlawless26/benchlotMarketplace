@@ -1,4 +1,6 @@
-import { listPublishableClusters, listBrandHubs, listTypeHubs, clusterPath, brandHubPath } from './price-guide';
+import {
+  listPublishableClusters, listBrandHubs, listTypeHubs, listContentDates, contentDateKey, clusterPath, brandHubPath,
+} from './price-guide';
 import { SITE_URL as BASE } from './site';
 
 /**
@@ -16,27 +18,44 @@ export type Entry = {
 const escapeXml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
-function toDate(v: string | Date | null | undefined): Date | undefined {
-  if (!v) return undefined;
-  const d = v instanceof Date ? v : new Date(v);
-  return Number.isNaN(d.getTime()) ? undefined : d;
-}
+/**
+ * The last day a change to the guide templates altered every page at once
+ * (titles, headings, page sections). A page's <lastmod> is never older than
+ * this, because the page did change that day even if its maker's listings
+ * did not. Bump it only for a site-wide visible change, never as a nudge.
+ * 2026-11-03: hand-tool titles switched to the "values / worth" wording.
+ */
+export const GUIDE_TEMPLATE_CHANGED = new Date('2026-11-03T05:08:00Z');
 
 export async function buildEntries(): Promise<Entry[]> {
-  const [clusters, hubs, types] = await Promise.all([
+  const [clusters, hubs, types, dates] = await Promise.all([
     listPublishableClusters({ indexableOnly: true }),
     listBrandHubs({ indexableOnly: true }),
     listTypeHubs({ indexableOnly: true }),
+    listContentDates(),
   ]);
 
   // Pages with more sold evidence are the ones worth crawling first.
   const maxSold = Math.max(1, ...clusters.map((c) => c.sold_count));
 
-  // lastModified is the stats rebuild that last touched the row. It is the
-  // same clock for every page (the rebuild is nightly), but it still tells a
-  // crawler the guide is alive, which "changeFrequency: daily" alone does not.
-  const built = clusters.map((c) => toDate(c.last_built_at)).filter((d): d is Date => !!d);
-  const latest = built.length ? new Date(Math.max(...built.map((d) => d.getTime()))) : undefined;
+  // lastModified is when the page's evidence last changed: the newest
+  // listing or sale recorded for that maker (listContentDates). A type hub
+  // takes the newest date among its makers, a brand hub the newest among its
+  // types, and the two index pages the newest of all. Until 2026-12-12 this
+  // was the stats rebuild's timestamp, identical for every URL every night.
+  // No page is dated before the last site-wide template change.
+  const newest = (a: Date | undefined, b: Date | undefined) => (!a ? b : !b ? a : a > b ? a : b);
+  const page = (d: Date | undefined) => newest(d, GUIDE_TEMPLATE_CHANGED);
+  const byType = new Map<string, Date>();
+  const byBrand = new Map<string, Date>();
+  let latest: Date | undefined;
+  for (const c of clusters) {
+    const d = dates.get(contentDateKey(c.canonical_type, c.canonical_brand));
+    if (!d) continue;
+    byType.set(c.canonical_type, newest(byType.get(c.canonical_type), d)!);
+    byBrand.set(c.canonical_brand, newest(byBrand.get(c.canonical_brand), d)!);
+    latest = newest(latest, d);
+  }
 
   return [
     { url: `${BASE}/`, changeFrequency: 'daily', priority: 1, lastModified: latest },
@@ -50,19 +69,19 @@ export async function buildEntries(): Promise<Entry[]> {
       url: `${BASE}/guide/${t.typeSlug}`,
       changeFrequency: 'daily',
       priority: 0.9,
-      lastModified: toDate(t.last_built_at) ?? latest,
+      lastModified: page(byType.get(t.canonical_type)),
     })),
     ...hubs.map((h): Entry => ({
       url: `${BASE}${brandHubPath(h.brandSlug)}`,
       changeFrequency: 'daily',
       priority: 0.7,
-      lastModified: latest,
+      lastModified: page(byBrand.get(h.canonical_brand)),
     })),
     ...clusters.map((c): Entry => ({
       url: `${BASE}${clusterPath(c)}`,
       changeFrequency: 'daily',
       priority: Math.round((0.3 + 0.6 * (c.sold_count / maxSold)) * 100) / 100,
-      lastModified: toDate(c.last_built_at) ?? latest,
+      lastModified: page(dates.get(contentDateKey(c.canonical_type, c.canonical_brand))),
     })),
   ];
 }
