@@ -1,4 +1,8 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { after } from 'next/server';
 import { createMcpHandler, type McpHandlerOptions } from 'mcp-handler';
+import { PostHog, instrument, withMcpSessionHeader } from '@posthog/mcp';
+
 import { registerTools, SERVER_INSTRUCTIONS } from '@/lib/mcp/tools';
 import { CORS_HEADERS } from '@/lib/api/envelope';
 
@@ -37,11 +41,72 @@ function logEvent(e: McpEvent) {
   }
 }
 
-const handler = createMcpHandler((server) => registerTools(server), {
-  serverInfo: { name: 'benchlot', version: '1.0.0' },
-  instructions: SERVER_INSTRUCTIONS,
-  onEvent: logEvent,
-});
+/**
+ * PostHog MCP analytics: one `$mcp_tool_call` per tool call. Its own client,
+ * because instrument() relabels every event the client sends ($lib
+ * posthog-node-mcp); lib/posthog-server keeps its per-call one. Same public
+ * project key as the browser SDK. No key, no analytics, and the server runs
+ * as before.
+ */
+const posthogKey = process.env.NEXT_PUBLIC_POSTHOG_KEY;
+const posthog = posthogKey
+  ? new PostHog(posthogKey, { host: process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com' })
+  : null;
+
+/** create_alert takes the user's email address; it must not reach analytics. */
+function redactEmail(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactEmail);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, k === 'email' ? '[redacted]' : redactEmail(v)])
+    );
+  }
+  return value;
+}
+
+/**
+ * mcp-handler builds a server per request, so the analytics handle is per
+ * request too. This carries it from the setup callback back to the route.
+ */
+const requestScope = new AsyncLocalStorage<{ analytics?: ReturnType<typeof instrument> }>();
+
+const mcp = withMcpSessionHeader(
+  createMcpHandler(
+    (server) => {
+      if (posthog) {
+        const analytics = instrument(server, posthog, {
+          beforeSend: (event) => {
+            const props = event.properties;
+            if (props?.$mcp_parameters) props.$mcp_parameters = redactEmail(props.$mcp_parameters);
+            return event;
+          },
+        });
+        const scope = requestScope.getStore();
+        if (scope) scope.analytics = analytics;
+      }
+      registerTools(server);
+    },
+    {
+      serverInfo: { name: 'benchlot', version: '1.0.0' },
+      instructions: SERVER_INSTRUCTIONS,
+      onEvent: logEvent,
+    }
+  )
+);
+
+/**
+ * The response streams, so the tool-call event is captured after this function
+ * returns. after() runs once the response has finished, which is the last
+ * moment Fluid compute guarantees before the instance may be frozen; the
+ * handle's flush() waits for events still being built, then sends the queue.
+ * It never rejects.
+ */
+async function handler(req: Request) {
+  if (!posthog) return mcp(req);
+  const scope: { analytics?: ReturnType<typeof instrument> } = {};
+  after(() => scope.analytics?.flush());
+  return requestScope.run(scope, () => mcp(req));
+}
 
 export { handler as GET, handler as POST, handler as DELETE };
 
