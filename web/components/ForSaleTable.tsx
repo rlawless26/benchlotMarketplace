@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import OutboundListingLink from './OutboundListingLink';
 import { cleanTitle, centsToMoney } from '@/lib/format';
 import type { Listing } from '@/lib/price-guide';
@@ -131,8 +132,8 @@ export default function ForSaleTable({
       </ul>
       {hasBands && (
         <p className="mt-2 text-xs text-spruce-light">
-          Compared with {stats.soldCount.toLocaleString()} recorded sales: &ldquo;typical&rdquo; is the middle half of
-          sale prices; the percentage is against the median. Condition and completeness vary — check the listing.
+          Compared with {stats.soldCount.toLocaleString()} recorded sales.{' '}
+          <Link href="/guide/methodology#typical" className="text-honey-dark hover:underline">What &ldquo;typical&rdquo; means</Link>
         </p>
       )}
     </div>

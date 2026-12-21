@@ -1,6 +1,6 @@
 import {
   getCluster, activeAggregate, getBrandHub, brandActiveCount, isMachineType,
-  clusterPhraseSingular, typePlural, typeLower, money, centsToMoney, isIndexable,
+  clusterPhraseSingular, typePlural, typeLower, money, centsToMoney, isQuotable,
   resolveTypeSlug, typeFacts, typeMakerRows,
   SOLD_MIN_FOR_REFERENCE, HUB_MIN_TYPES, type Cluster, type BrandHub, type TypeFacts, type TypeMakerRow,
 } from './price-guide';
@@ -82,14 +82,14 @@ export async function clusterOgCard(typeSlug: string, brandSlug: string, third?:
 export function hubCard(hub: BrandHub, forSale: number, pagePath: string): OgCard {
   const b = hub.canonical_brand;
   const lead = hub.types[0];
-  const soldTypes = hub.types.filter(isIndexable);
+  const soldTypes = hub.types.filter(isQuotable);
   const rows = soldTypes.slice(0, 4).map((t) => ({
     name: typePlural(t.canonical_type),
     value: money(t.sold_p50) ?? `${t.sold_count} sold`,
   }));
   const tiles: OgCard['tiles'] = [{ value: String(hub.types.length), label: 'tool types' }];
   if (forSale > 0) tiles.push({ value: forSale.toLocaleString('en-US'), label: 'for sale now' });
-  if (lead && isIndexable(lead) && money(lead.sold_p50)) {
+  if (lead && isQuotable(lead) && money(lead.sold_p50)) {
     tiles.push({ value: money(lead.sold_p50) as string, label: `median ${typeLower(typePlural(lead.canonical_type))}` });
   }
   return {
@@ -128,7 +128,7 @@ export function typeCard(type: string, facts: TypeFacts, makers: TypeMakerRow[],
     if (facts.active > 0) tiles.push({ value: facts.active.toLocaleString('en-US'), label: 'for sale now' });
   }
   const rows = makers
-    .filter((m) => isIndexable(m) && money(m.sold_p50))
+    .filter((m) => isQuotable(m) && money(m.sold_p50))
     .slice(0, 4)
     .map((m) => ({ name: m.canonical_brand, value: money(m.sold_p50) as string }));
   return {

@@ -94,10 +94,12 @@ function ByKind({
           ))}
         </tbody>
       </table>
+      {/* The explanation of why the rows differ lives on /guide/methodology:
+          the same three sentences sat on 711 pages. */}
       <p className="mt-3 text-sm text-spruce-light">
-        These are different markets, not a contradiction. Dealers list restored,
-        checked tools and price accordingly; marketplaces carry everything from
-        collector-grade down to parts. Compare within a row, not across the table.
+        <Link href="/guide/methodology#venues" className="text-honey-dark hover:underline">
+          Why dealer, marketplace and forum prices differ
+        </Link>
       </p>
     </div>
   );
@@ -166,7 +168,7 @@ function Row({ l, status, position, clusterKey }: {
   );
 }
 
-function Table({ rows, dateLabel, status, clusterKey }: {
+export function ListingTable({ rows, dateLabel, status, clusterKey }: {
   rows: Listing[]; dateLabel: string; status: RowStatus; clusterKey: string;
 }) {
   return (
@@ -203,7 +205,7 @@ function joinNames(items: string[]): string {
  * came from, how old it is, and what was left out. Written from the data so
  * it can never drift from the numbers beside it.
  */
-function evidenceParagraph(phrase: string, f: ClusterFacts): string {
+export function evidenceParagraph(phrase: string, f: ClusterFacts): string {
   if (f.total === 0) return '';
   const parts: string[] = [];
 
@@ -549,8 +551,9 @@ export default function GuideView({
             <Stat label="Listings" value={askingCount.toLocaleString()} />
           </dl>
           <p className="mt-4 text-sm text-spruce-light">
-            Asking prices run higher than sold prices. Sellers post hopefully, and unsold listings
-            linger; treat the sold figures above as the real signal.
+            <Link href="/guide/methodology#asking" className="text-honey-dark hover:underline">
+              Why asking prices sit above sold prices
+            </Link>
           </p>
         </section>
       )}
@@ -568,10 +571,10 @@ export default function GuideView({
           <h2 className="font-display text-xl font-semibold text-spruce">Recorded sales</h2>
           <p className="mb-3 text-sm text-spruce-light">
             {sold.length < soldCount
-              ? `The ${sold.length} most recent of ${soldCount.toLocaleString()} sales behind the numbers above. Click through to the source.`
-              : 'Every sale behind the numbers above, most recent first. Click through to the source.'}
+              ? `The ${sold.length} most recent of ${soldCount.toLocaleString()} ${singular} sales on record.`
+              : `All ${soldCount.toLocaleString()} ${singular} ${soldCount === 1 ? 'sale' : 'sales'} on record, most recent first.`}
           </p>
-          <Table rows={sold} dateLabel="Sold" status="sold" clusterKey={cluster.cluster_key} />
+          <ListingTable rows={sold} dateLabel="Sold" status="sold" clusterKey={cluster.cluster_key} />
         </section>
       )}
 

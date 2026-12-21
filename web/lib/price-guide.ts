@@ -17,6 +17,18 @@ export { slug, clusterPath, brandHubPath };/**
 import { sql } from './db';
 
 export const SOLD_MIN_FOR_REFERENCE = 8;
+/**
+ * Sales a page needs before it is offered to search engines (sitemap, no
+ * noindex). Higher than the 8 a median needs, on purpose. On 2026-12-13
+ * Google moved every benchlot.com page down 30-40 positions in one day,
+ * during the December 2026 core update, with no manual action: the site was
+ * offering ~950 priced pages whose median evidence was 16 sales, 438 of them
+ * under 15, and Google had already declined to index 200. At 25 the indexable
+ * set is the ~250 pages with enough sales to say something a reader could
+ * not get from one eBay search. Pages between 8 and 24 sales are unchanged
+ * for visitors: same figures, same listings, same alert form.
+ */
+export const INDEX_MIN_SOLD = 25;
 export const ASKING_MIN_FOR_REFERENCE = 10;
 
 /**
@@ -79,15 +91,25 @@ const PUBLISHABLE = `
 `;
 
 /**
- * Publishable pages that are also worth Google's attention. Ask-only pages
- * (fewer than 8 sales) stay live for the for-sale list and the alert form,
+ * Publishable pages that are also worth Google's attention. Pages under
+ * INDEX_MIN_SOLD sales stay live for the for-sale list and the alert form,
  * but carry noindex and are left out of the sitemap: with 248 sitemap URLs
  * sitting at "Discovered, currently not indexed" a month in, every thin page
  * in the sitemap was costing the strong ones crawl attention.
  */
-const INDEXABLE = `coalesce(sold_count, 0) >= ${SOLD_MIN_FOR_REFERENCE}`;
+const INDEXABLE = `coalesce(sold_count, 0) >= ${INDEX_MIN_SOLD}`;
 
 export const isIndexable = (c: { sold_count: number | null }) =>
+  (c.sold_count ?? 0) >= INDEX_MIN_SOLD;
+
+/**
+ * Enough sales to quote a median. This is a display rule (does the row show
+ * a figure, does a chip lead somewhere useful) and is separate from
+ * INDEXABLE, which decides what search engines are offered.
+ */
+const QUOTABLE = `coalesce(sold_count, 0) >= ${SOLD_MIN_FOR_REFERENCE}`;
+
+export const isQuotable = (c: { sold_count: number | null }) =>
   (c.sold_count ?? 0) >= SOLD_MIN_FOR_REFERENCE;
 
 /** Grains that get a URL. type-fine hangs off model-fine as a fourth segment. */
@@ -838,7 +860,7 @@ export type BrandHub = {
   types: HubType[];
   sold_total: number;
   asking_total: number;
-  /** At least HUB_MIN_TYPES types carry 8+ sales: worth offering to the index. */
+  /** At least HUB_MIN_TYPES types carry 8+ sales and the maker has INDEX_MIN_SOLD in all: worth offering to the index. */
   indexable: boolean;
   note: string | null;
 };
@@ -876,7 +898,8 @@ export async function getBrandHub(brandSlug: string): Promise<BrandHub | null> {
     types,
     sold_total: types.reduce((n, t) => n + t.sold_count, 0),
     asking_total: types.reduce((n, t) => n + t.asking_count, 0),
-    indexable: types.filter(isIndexable).length >= HUB_MIN_TYPES,
+    indexable: types.filter(isQuotable).length >= HUB_MIN_TYPES
+      && types.reduce((n, t) => n + t.sold_count, 0) >= INDEX_MIN_SOLD,
     note,
   };
 }
@@ -884,7 +907,7 @@ export async function getBrandHub(brandSlug: string): Promise<BrandHub | null> {
 /** Brands with enough publishable types to be a hub, most sold first. */
 export async function listBrandHubs(opts: { indexableOnly?: boolean } = {}): Promise<BrandHubRef[]> {
   const having = opts.indexableOnly
-    ? `count(*) FILTER (WHERE ${INDEXABLE}) >= ${HUB_MIN_TYPES}`
+    ? `count(*) FILTER (WHERE ${QUOTABLE}) >= ${HUB_MIN_TYPES} AND coalesce(sum(sold_count), 0) >= ${INDEX_MIN_SOLD}`
     : `count(*) >= ${HUB_MIN_TYPES}`;
   const rows = await sql<{ canonical_brand: string; brand_slug: string; type_count: number; sold_total: number; active_total: number }>(
     `SELECT canonical_brand, split_part(cluster_key, '::', 3) AS brand_slug,
@@ -984,16 +1007,11 @@ export async function typeFacts(type: string): Promise<TypeFacts> {
 }
 
 /**
- * Category pages that carry their own for-sale list. Drum sanders first, as
- * a test (2026-12-12): Google ranked /search?q=drum sander for "drum sander
- * for sale" (589 impressions in 28 days) and the guide not at all, because
- * the guide showed a count and a link while the grid showed the listings.
- * Add a type here once its list has been looked at; the list is only as
- * good as the normalizer's labels.
- */
-export const TYPE_LISTINGS = new Set(['Drum Sander']);
-
-/**
+ * Every category page carries its own for-sale list (drum sanders first, on
+ * 2026-12-12; all types from 2026-12-21, when the category pages were found
+ * to be the thinnest on the site at a median of 210 words). The list is only
+ * as good as the normalizer's labels, which is what this floor is for.
+ *
  * A listing priced under this share of the type's median sale is treated as
  * an accessory, not the tool. On 2026-12-12 seven of the ten "drum sanders
  * for sale" were $40 boxes of sanding wraps the normalizer had typed as
@@ -1026,6 +1044,100 @@ export async function typeActiveListings(
     [type, floorCents ?? 0, limit]
   );
   return { rows, total: rows[0]?.total ?? 0 };
+}
+
+const TYPE_SCOPE = `l.canonical_type = $1 AND l.canonical_brand IS NOT NULL AND l.canonical_brand <> 'Unknown'`;
+const SOLD_PRICE = `COALESCE(l.sold_price_cents, l.price_cents)`;
+
+export type TypeBreakdown = {
+  /** Eligible sales and their median by where they sold, most sales first. */
+  byKind: { kind: string; n: number; p50: number }[];
+  /** Sales dated in the last 365 days, and the dated ones before that. */
+  recent: { n: number; p50: number | null };
+  earlier: { n: number; p50: number | null };
+};
+
+/**
+ * A type's sales split two ways, for the sentences on /guide/{type} that
+ * are true of that type and no other: the median by venue (dealer,
+ * marketplace, forum) and the median of the last twelve months against
+ * earlier years. Same eligibility and de-duplication as typeFacts(), so the
+ * counts add up to the figure in the card. Undated sales (the Jim Bode
+ * Value Guide publishes none) fall in neither time bucket.
+ */
+export async function typeBreakdown(type: string): Promise<TypeBreakdown> {
+  const rows = await sql<{ dim: string; key: string; n: number; p50: number | null }>(
+    `WITH eligible AS (
+       SELECT DISTINCT ON (lower(btrim(l.title_raw)), ${SOLD_PRICE})
+              s.kind::text AS kind, ${SOLD_PRICE} AS price_cents, COALESCE(l.sold_at, l.posted_at) AS dated_at
+       FROM listings l JOIN sources s ON s.id = l.source
+       WHERE ${TYPE_SCOPE} AND l.status = 'sold' AND l.price_cents IS NOT NULL AND ${ELIGIBLE}
+       ORDER BY lower(btrim(l.title_raw)), ${SOLD_PRICE}, l.sold_at DESC NULLS LAST
+     )
+     SELECT 'kind' AS dim, kind AS key, count(*)::int AS n,
+            (percentile_cont(0.5) WITHIN GROUP (ORDER BY price_cents) / 100.0)::float8 AS p50
+     FROM eligible GROUP BY kind
+     UNION ALL
+     SELECT 'age', CASE WHEN dated_at > now() - interval '365 days' THEN 'recent' ELSE 'earlier' END, count(*)::int,
+            (percentile_cont(0.5) WITHIN GROUP (ORDER BY price_cents) / 100.0)::float8
+     FROM eligible WHERE dated_at IS NOT NULL GROUP BY 2`,
+    [type]
+  );
+  const age = (k: string) => {
+    const r = rows.find((x) => x.dim === 'age' && x.key === k);
+    return { n: r?.n ?? 0, p50: r?.p50 ?? null };
+  };
+  return {
+    byKind: rows.filter((r) => r.dim === 'kind' && r.p50 !== null)
+      .map((r) => ({ kind: r.key, n: r.n, p50: r.p50 as number }))
+      .sort((a, b) => b.n - a.n),
+    recent: age('recent'),
+    earlier: age('earlier'),
+  };
+}
+
+/**
+ * Every eligible sale of a type, for the distribution chart. The cap is a
+ * runaway guard set above the largest type (bench planes, ~3k); ordered by
+ * price, a lower cap would cut off the expensive end and misdraw the chart.
+ */
+export async function typeSoldPoints(type: string): Promise<SoldPoint[]> {
+  return sql<SoldPoint>(
+    `SELECT * FROM (
+       SELECT DISTINCT ON (lower(btrim(l.title_raw)), ${SOLD_PRICE})
+              l.id::text, ${SOLD_PRICE} AS price_cents,
+              s.kind::text AS source_kind, s.name AS source_name, l.title_raw
+       FROM listings l JOIN sources s ON s.id = l.source
+       WHERE ${TYPE_SCOPE} AND l.status = 'sold' AND l.price_cents IS NOT NULL AND l.price_cents > 0 AND ${ELIGIBLE}
+       ORDER BY lower(btrim(l.title_raw)), ${SOLD_PRICE}
+     ) d
+     ORDER BY d.price_cents
+     LIMIT 8000`,
+    [type]
+  );
+}
+
+/**
+ * The most recent recorded sales of a type, any maker: the evidence table on
+ * /guide/{type}. Dated sales first, newest first; a type whose sales are all
+ * undated still gets rows.
+ */
+export async function typeRecentComps(type: string, limit = 15): Promise<(Listing & { canonical_brand: string })[]> {
+  return sql<Listing & { canonical_brand: string }>(
+    `SELECT * FROM (
+       SELECT DISTINCT ON (lower(btrim(l.title_raw)), ${SOLD_PRICE})
+              l.id::text, l.source, s.name AS source_name, s.kind::text AS source_kind,
+              l.source_url, l.title_raw, ${SOLD_PRICE} AS price_cents, l.condition_raw, l.images, l.location_display,
+              l.posted_at, l.sold_at, l.first_seen_at, l.last_seen_at, l.canonical_brand,
+              COALESCE(l.sold_at, l.posted_at) AS dated_at
+       FROM listings l JOIN sources s ON s.id = l.source
+       WHERE ${TYPE_SCOPE} AND l.status = 'sold' AND l.price_cents IS NOT NULL AND l.price_cents > 0 AND ${ELIGIBLE}
+       ORDER BY lower(btrim(l.title_raw)), ${SOLD_PRICE}, l.sold_at DESC NULLS LAST
+     ) d
+     ORDER BY d.dated_at DESC NULLS LAST, d.id DESC
+     LIMIT $2`,
+    [type, limit]
+  );
 }
 
 /** The same figures for one maker across every tool type it has sold. */
@@ -1106,14 +1218,14 @@ async function scopeFacts(scope: string, params: unknown[]): Promise<TypeFacts> 
 /**
  * The best-documented size, model and plane-type pages for a type (Stanley
  * No. 4, Disston 26 inch), for the "best-documented pages" strip on a type
- * page. Indexable rows only: a chip that leads to a "too few sales" page is
- * a dead end here.
+ * page. Quotable rows only (8+ sales): a chip that leads to a "too few
+ * sales" page is a dead end here.
  */
 export async function brandTopPages(brand: string, limit = 12): Promise<ClusterRef[]> {
   const rows = await sql<RefRow>(
     `SELECT ${REF_COLUMNS}
      FROM price_stats
-     WHERE grain IN ('fine', 'model-fine', 'type-fine') AND canonical_brand = $1 AND ${PUBLISHABLE} AND ${INDEXABLE}
+     WHERE grain IN ('fine', 'model-fine', 'type-fine') AND canonical_brand = $1 AND ${PUBLISHABLE} AND ${QUOTABLE}
      ORDER BY coalesce(sold_count,0) DESC, coalesce(asking_count,0) DESC
      LIMIT $2`,
     [brand, limit]
@@ -1125,7 +1237,7 @@ export async function typeTopPages(type: string, limit = 12): Promise<ClusterRef
   const rows = await sql<RefRow>(
     `SELECT ${REF_COLUMNS}
      FROM price_stats
-     WHERE grain IN ('fine', 'model-fine', 'type-fine') AND canonical_type = $1 AND ${PUBLISHABLE} AND ${INDEXABLE}
+     WHERE grain IN ('fine', 'model-fine', 'type-fine') AND canonical_type = $1 AND ${PUBLISHABLE} AND ${QUOTABLE}
      ORDER BY coalesce(sold_count,0) DESC, coalesce(asking_count,0) DESC
      LIMIT $2`,
     [type, limit]
@@ -1156,11 +1268,11 @@ export async function resolveTypeSlug(typeSlug: string): Promise<string | null> 
  * the sitemap. `sold_total` counts every maker's sales, publishable or not
  * (a Craftsman router table sale is still a router table sale), which is
  * also what typeFacts() counts, so the sitemap and the page agree on which
- * types clear the 8-sale line.
+ * types clear the INDEX_MIN_SOLD line.
  */
 export async function listTypeHubs(opts: { indexableOnly?: boolean } = {}): Promise<{ canonical_type: string; typeSlug: string; sold_total: number; makers: number; last_built_at: string | null }[]> {
   const having = [`count(*) FILTER (WHERE ${PUBLISHABLE}) > 0`];
-  if (opts.indexableOnly) having.push(`coalesce(sum(sold_count), 0) >= ${SOLD_MIN_FOR_REFERENCE}`);
+  if (opts.indexableOnly) having.push(`coalesce(sum(sold_count), 0) >= ${INDEX_MIN_SOLD}`);
   return sql(
     `SELECT canonical_type, split_part(cluster_key, '::', 2) AS "typeSlug",
             coalesce(sum(sold_count), 0)::int AS sold_total,

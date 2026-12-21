@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { confidenceFor } from '@/lib/api/prices';
 import type { ClusterFacts } from '@/lib/price-guide';
 
@@ -69,7 +70,12 @@ export default function EvidenceRow({ soldCount, askingCount, facts, byKind, bui
           {kinds.length > 0 && (
             <>
               {' '}Sources: {kinds.map(([k, n]) => `${n.toLocaleString('en-US')} ${kindLabel[k] ?? k.toLowerCase()}`).join(', ')} sales.
-              {dealerHeavy && ' Dealer sales run above what the same tool fetches on eBay or in a forum.'}
+              {dealerHeavy && (
+                <>
+                  {' '}Mostly dealer sales, which{' '}
+                  <Link href="/guide/methodology#venues" className="text-honey-dark hover:underline">run higher</Link>.
+                </>
+              )}
             </>
           )}
           {(facts.lotsExcluded > 0 || facts.junkExcluded > 0) && (
@@ -84,6 +90,9 @@ export default function EvidenceRow({ soldCount, askingCount, facts, byKind, bui
       ) : (
         latest && <p className="mt-2">The latest sale on record was on {latest}.</p>
       )}
+      <p className="mt-2">
+        <Link href="/guide/methodology" className="text-honey-dark hover:underline">How these figures are worked out</Link>
+      </p>
     </div>
   );
 }

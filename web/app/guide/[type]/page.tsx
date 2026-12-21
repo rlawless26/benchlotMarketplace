@@ -8,17 +8,19 @@ import PriceTable from '@/components/PriceTable';
 import ForSaleTable from '@/components/ForSaleTable';
 import EvidenceRow from '@/components/EvidenceRow';
 import ShareBar from '@/components/ShareBar';
-import { Stat } from '@/components/GuideView';
+import PriceDistribution from '@/components/PriceDistribution';
+import { Stat, ListingTable, evidenceParagraph } from '@/components/GuideView';
 import { JsonLd, breadcrumbJsonLd, webPageJsonLd } from '@/lib/jsonld';
 import { SITE_URL } from '@/lib/site';
-import { recentSales } from '@/lib/home';
 import { familyOf } from '@/lib/guide-families';
 import { ogImagePath } from '@/lib/og-cards';
 import { guideTitle } from '@/lib/guide-route';
+import { typeInsights } from '@/lib/type-insights';
 import {
   resolveTypeSlug, listTypeHubs, typeMakerRows, typeFacts, typeTopPages,
-  clusterPath, clusterPhrase, cleanTitle, centsToMoney, money, typePlural, typeLower,
-  SOLD_MIN_FOR_REFERENCE, TYPE_LISTINGS, TYPE_LISTING_FLOOR, typeActiveListings,
+  clusterPath, clusterPhrase, money, typePlural, typeLower,
+  SOLD_MIN_FOR_REFERENCE, INDEX_MIN_SOLD, TYPE_LISTING_FLOOR, typeActiveListings,
+  typeBreakdown, typeSoldPoints, typeRecentComps,
 } from '@/lib/price-guide';
 
 export const revalidate = 3600;
@@ -36,6 +38,14 @@ type Params = { params: Promise<{ type: string }> };
  * knew the tool but not the maker had nowhere to compare. The page is the
  * ranked maker table; the sold card above it states the type-wide figure
  * with the same evidence row the maker pages carry.
+ *
+ * Rebuilt 2026-12-21. These were the thinnest pages on the site (a median of
+ * 210 visible words; /guide/track-saw had 113) and also its biggest earners
+ * in search before Google demoted the whole site on 2026-12-13. Each one now
+ * carries what a category page can say that a maker page cannot: the spread
+ * across makers, the price by venue, recent against earlier sales
+ * (lib/type-insights.ts), the distribution of every sale, the most recent
+ * sales themselves, and the for-sale list that only drum sanders had.
  */
 export async function generateStaticParams() {
   const hubs = await listTypeHubs({ indexableOnly: true });
@@ -58,12 +68,13 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { type, makers, facts } = data;
   const plural = typeLower(typePlural(type));
   const singular = typeLower(type);
-  const indexable = facts.total >= SOLD_MIN_FOR_REFERENCE;
+  const quotable = facts.total >= SOLD_MIN_FOR_REFERENCE;
+  const indexable = facts.total >= INDEX_MIN_SOLD;
   const path = `/guide/${typeSlug}`;
   const sales = facts.total.toLocaleString('en-US');
   // Same format as every maker and model page (guideTitle); no for-sale count.
-  const title = guideTitle(singular, facts.total, indexable ? money(facts.p50) : null);
-  const description = indexable
+  const title = guideTitle(singular, facts.total, quotable ? money(facts.p50) : null);
+  const description = quotable
     ? `What used ${plural} sell for: median ${money(facts.p50)}, most between ${money(facts.p25)} and ${money(facts.p75)}, from ${sales} recorded sales across ${makers.length} makers. Sold prices by maker, not asking prices.`
     : `Recorded sales and current listings for used ${plural}, by maker, gathered from dealers, forum classifieds and marketplaces.`;
   const builtAt = makers.map((m) => m.last_built_at).filter((d): d is string => !!d).sort().pop() ?? null;
@@ -80,32 +91,27 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   };
 }
 
-function soldDay(iso: string | null): string {
-  if (!iso) return '';
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-}
-
 export default async function TypeHub({ params }: Params) {
   const { type: typeSlug } = await params;
   const data = await load(typeSlug);
   if (!data) notFound();
   const { type, makers, facts } = data;
 
-  // The for-sale list, on the types that carry one. The floor needs a
-  // median, so a type under the 8-sale line lists everything.
-  const listed = TYPE_LISTINGS.has(type);
-  const floor = listed && facts.total >= SOLD_MIN_FOR_REFERENCE && facts.p50
+  // The for-sale list. The floor needs a median, so a type under the 8-sale
+  // line lists everything.
+  const floor = facts.total >= SOLD_MIN_FOR_REFERENCE && facts.p50
     ? Math.round(facts.p50 * TYPE_LISTING_FLOOR)
     : null;
-  const [top, soldRaw, forSale] = await Promise.all([
+  const [top, forSale, breakdown, points, comps] = await Promise.all([
     typeTopPages(type, 12),
-    recentSales(8, 30, { type }),
-    listed ? typeActiveListings(type, floor !== null ? floor * 100 : null) : null,
+    typeActiveListings(type, floor !== null ? floor * 100 : null),
+    typeBreakdown(type),
+    typeSoldPoints(type),
+    typeRecentComps(type, 15),
   ]);
-  // One for-sale figure on the page: when the list is shown, the count in
-  // the intro and the stat card is the list's count, not the unfiltered one.
-  const activeCount = forSale ? forSale.total : facts.active;
-  const sold = soldRaw.length >= 3 ? soldRaw : [];
+  // One for-sale figure on the page: the count in the intro and the stat
+  // card is the list's count (accessories under the floor left out).
+  const activeCount = forSale.total;
 
   const plural = typePlural(type);
   const pluralLower = typeLower(plural);
@@ -116,6 +122,8 @@ export default async function TypeHub({ params }: Params) {
   const enough = facts.total >= SOLD_MIN_FOR_REFERENCE;
   const builtAt = makers.map((m) => m.last_built_at).filter((d): d is string => !!d).sort().pop() ?? null;
   const pageKey = `type::${typeSlug}`;
+  const insights = typeInsights(pluralLower, facts, makers, breakdown);
+  const evidence = evidenceParagraph(pluralLower, facts);
 
   const crumbs = [{ name: 'Price guide', path: '/guide' }, { name: plural, path }];
   const stat = enough
@@ -193,7 +201,7 @@ export default async function TypeHub({ params }: Params) {
       {/* What can be bought today, on the page itself. A "drum sander for
           sale" searcher wants this list; until 2026-12-12 the page gave a
           count and sent them to /search for it. */}
-      {forSale && forSale.rows.length > 0 && (
+      {forSale.rows.length > 0 && (
         <section className="mt-10">
           <h2 className="mb-2 font-display text-xl font-semibold text-spruce">
             {plural} for sale now ({forSale.total.toLocaleString('en-US')})
@@ -226,6 +234,18 @@ export default async function TypeHub({ params }: Params) {
         />
       </section>
 
+      {(insights.length > 0 || evidence) && (
+        <section className="mt-10 max-w-2xl">
+          <h2 className="font-display text-xl font-semibold text-spruce">What moves the price of a used {singularLower}</h2>
+          {insights.map((t) => (
+            <p key={t} className="mt-3 text-spruce">{t}</p>
+          ))}
+          {evidence && <p className="mt-3 text-sm text-spruce-light">{evidence}</p>}
+        </section>
+      )}
+
+      {points.length >= 6 && <PriceDistribution points={points} median={facts.p50} />}
+
       {top.length > 0 && (
         <section className="mt-10">
           <h2 className="font-display text-xl font-semibold text-spruce">Best-documented {pluralLower}</h2>
@@ -244,37 +264,15 @@ export default async function TypeHub({ params }: Params) {
         </section>
       )}
 
-      {sold.length > 0 && (
+      {comps.length > 0 && (
         <section className="mt-10">
-          <h2 className="font-display text-xl font-semibold text-spruce">Sold recently</h2>
-          <p className="mt-1 text-sm text-spruce-light">Recorded in the last thirty days; each card opens the maker&rsquo;s page.</p>
-          <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {sold.map((l) => (
-              <li key={l.id}>
-                <GuideLink href={l.guidePath} kind="home_sold" clusterKey={pageKey}
-                           className="group block overflow-hidden rounded-lg border border-bone-dark bg-bone-light hover:border-honey">
-                  {l.images?.[0] ? (
-                    <span className="block aspect-square w-full overflow-hidden bg-bone-dark">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={l.images[0]} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
-                           className="h-full w-full object-cover" />
-                    </span>
-                  ) : (
-                    <span className="flex aspect-square w-full items-center justify-center bg-bone-dark px-3 text-center font-display text-sm text-spruce-light">
-                      {l.canonical_brand} {l.canonical_type}
-                    </span>
-                  )}
-                  <span className="block p-2.5">
-                    <span className="line-clamp-2 text-sm text-dark-teal group-hover:text-honey-dark">{cleanTitle(l.title_raw)}</span>
-                    <span className="mt-1 flex items-baseline justify-between gap-2">
-                      <span className="tnum font-semibold text-honey-dark">{centsToMoney(l.price_cents)}</span>
-                      <span className="truncate text-xs text-spruce-light">{l.source_name} · sold {soldDay(l.sold_at)}</span>
-                    </span>
-                  </span>
-                </GuideLink>
-              </li>
-            ))}
-          </ul>
+          <h2 className="font-display text-xl font-semibold text-spruce">Recorded {singularLower} sales</h2>
+          <p className="mb-3 text-sm text-spruce-light">
+            {comps.length < facts.total
+              ? `The ${comps.length} most recent of ${facts.total.toLocaleString('en-US')}, every maker. Each maker's page lists its own.`
+              : `All ${facts.total.toLocaleString('en-US')} on record, every maker.`}
+          </p>
+          <ListingTable rows={comps} dateLabel="Sold" status="sold" clusterKey={pageKey} />
         </section>
       )}
 

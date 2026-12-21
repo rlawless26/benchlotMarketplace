@@ -127,8 +127,21 @@ third segment is shared by sizes and models; `getCluster()` tries the model key
 first, and the stats rebuild drops model-shaped sizes and size-shaped models so
 they cannot collide. `getCluster()` is filtered by `PUBLISHABLE` (8 sales or 10
 asks), so unpublishable keys 404 — before this, every key rendered. Pages with
-fewer than 8 sales are `noindex, follow` and absent from the sitemap
-(`INDEXABLE`); they stay live for the for-sale list and the alert form.
+fewer than **25** sales (`INDEX_MIN_SOLD`, raised from 8 on 2026-12-21) are
+`noindex, follow` and absent from the sitemap (`INDEXABLE`); they stay live for
+the for-sale list and the alert form. Quoting a median is a separate, lower
+bar: `SOLD_MIN_FOR_REFERENCE` = 8, `isQuotable()`. Do not merge the two.
+
+**Google demoted the whole site on 2026-12-13** (every page down 30–40
+positions in one day, during the December 2026 core update; no manual action,
+nothing technical — see the `project_google_demotion_2026-12` memory). The
+response, 2026-12-21: the sitemap went from 1,013 URLs to ~366; every
+`/guide/{type}` page gained a for-sale list, data-computed prose
+(`web/lib/type-insights.ts`, no model-written text), the sales distribution
+and a recorded-sales table; and the explanations repeated on ~900 pages moved
+to `/guide/methodology`, which imports its thresholds from the code. When
+adding copy to a guide template, put anything that would read the same on
+every page on the methodology page and link to it.
 
 **Guide-page prose comes from two places.** The "About" paragraph's evidence
 sentence is computed per page. The maker paragraph above it is model-written

@@ -14,7 +14,7 @@ import { ogImagePath } from '@/lib/og-cards';
 import {
   getBrandHub, listBrandHubs, resolveBrandAlias, brandHubPath, clusterPath, clusterPhrase,
   brandActiveListings, brandActiveCount, brandFacts, brandTopPages, cleanTitle, centsToMoney,
-  typePlural, typeLower, money, isIndexable, HUB_MIN_TYPES, SOLD_MIN_FOR_REFERENCE,
+  typePlural, typeLower, money, isQuotable, HUB_MIN_TYPES, SOLD_MIN_FOR_REFERENCE,
 } from '@/lib/price-guide';
 
 export const revalidate = 3600;
@@ -88,7 +88,7 @@ export default async function BrandHubPage({ params }: Params) {
 
   const b = hub.canonical_brand;
   const lead = hub.types[0];
-  const soldTypes = hub.types.filter(isIndexable);
+  const soldTypes = hub.types.filter(isQuotable);
   const [forSale, forSaleCount, facts, top] = await Promise.all([
     brandActiveListings(b, 12), brandActiveCount(b), brandFacts(b), brandTopPages(b, 12),
   ]);

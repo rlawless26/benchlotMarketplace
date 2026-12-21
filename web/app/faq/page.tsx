@@ -133,6 +133,8 @@ export default async function FaqPage() {
       <p className="mt-8 text-sm text-spruce-light">
         <Link href="/guide" className="text-honey-dark hover:underline">Price guide</Link>
         {' · '}
+        <Link href="/guide/methodology" className="text-honey-dark hover:underline">How the prices are worked out</Link>
+        {' · '}
         <a href="/search" className="text-honey-dark hover:underline">All listings</a>
         {' · '}
         <Link href="/scan" className="text-honey-dark hover:underline">Scan a tool</Link>
