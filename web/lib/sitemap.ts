@@ -25,8 +25,10 @@ const escapeXml = (s: string) =>
  * did not. Bump it only for a site-wide visible change, never as a nudge.
  * 2026-11-03: hand-tool titles switched to the "values / worth" wording.
  * 2026-12-13: one title format for every page (guideTitle).
+ * 2026-12-21: category pages rebuilt; shared explanations moved to
+ *   /guide/methodology.
  */
-export const GUIDE_TEMPLATE_CHANGED = new Date('2026-12-13T00:00:00Z');
+export const GUIDE_TEMPLATE_CHANGED = new Date('2026-12-21T00:00:00Z');
 
 export async function buildEntries(): Promise<Entry[]> {
   const [clusters, hubs, types, dates] = await Promise.all([
@@ -64,6 +66,7 @@ export async function buildEntries(): Promise<Entry[]> {
     { url: `${BASE}/developers`, changeFrequency: 'monthly', priority: 0.6 },
     { url: `${BASE}/developers/policy`, changeFrequency: 'yearly', priority: 0.3 },
     { url: `${BASE}/guide`, changeFrequency: 'daily', priority: 1, lastModified: latest },
+    { url: `${BASE}/guide/methodology`, changeFrequency: 'yearly', priority: 0.5 },
     // Type hubs sit above the maker pages: one page per kind of tool, each
     // backed by every sale of it.
     ...types.map((t): Entry => ({

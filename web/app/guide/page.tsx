@@ -60,7 +60,8 @@ export default async function GuideIndex() {
         What used woodworking tools actually sell for, by tool type and maker — built from{' '}
         <span className="tnum">{totalSold.toLocaleString('en-US')}</span> recorded sales across{' '}
         <span className="tnum">{types.length}</span> tool types and <span className="tnum">{makers.length}</span> makers.
-        Sold prices, not asking prices.
+        Sold prices, not asking prices.{' '}
+        <Link href="/guide/methodology" className="text-honey-dark hover:underline">How the figures are worked out</Link>.
       </p>
 
       <div className="mt-6 max-w-2xl">
